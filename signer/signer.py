@@ -1,29 +1,28 @@
+import os
 import socket
 import json
-import random
+import secrets
 import hashlib
 from tinyec import registry
 from tinyec.ec import Point
+from dotenv import load_dotenv
+
+load_dotenv()
 
 def get_challenge(R_x, pub_x, message, n):
     data = f"{R_x}{pub_x}{message}".encode()
     return int(hashlib.sha256(data).hexdigest(), 16) % n
 
 def run_signer():
-    curve = registry.get_curve('secp192r1')
+    curve_name = os.getenv("CURVE_NAME")
+    curve = registry.get_curve(curve_name)
 
-    try:
-        with open(".env_key", "r") as f:
-            priv_hex = f.read().split('=')[1]
-            priv_key = int(priv_hex, 16)
-    except FileNotFoundError:
-        print("Error: Run key_gen.py first!")
-        return
+    priv_key = int(os.getenv("PRIVATE_KEY"), 16)
     
     message = input("Enter message to sign: ")
     pub_key = priv_key * curve.g
     
-    k = random.randint(1, curve.field.n - 1)
+    k = secrets.randbelow(curve.field.n - 1) + 1
     R = k * curve.g
     
     e = get_challenge(R.x, pub_key.x, message, curve.field.n)
@@ -33,11 +32,13 @@ def run_signer():
         "message": message,
         "r_x": R.x, "r_y": R.y,
         "s": s,
-        "pub_x": pub_key.x, "pub_y": pub_key.y
+        "pub_x": pub_key.x, "pub_y": pub_key.y,
+        "curve_name": curve_name
     }
     
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.connect(('127.0.0.1', 65432))
+        port_number = int(os.getenv("PORT_NUMBER"))
+        sock.connect(('127.0.0.1', port_number))
         sock.sendall(json.dumps(payload).encode())
         print(f"[Signer] Sent signature for message: {message}")
 
